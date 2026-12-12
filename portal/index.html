@@ -769,6 +769,11 @@ function viewStatus(r) {
           row_.onclick = function () { window.open(x.formUrl, '_blank', 'noopener'); };
         }
         c.appendChild(row_);
+        if (x.reading && x.reading.length) {
+          var rw = el('div', 'sub'); rw.style.margin = '2px 0 8px';
+          x.reading.forEach(function (u, k) { var a = linkBtn(u, 'חומר לקריאה' + (x.reading.length > 1 ? ' ' + (k + 1) : ''), 'btn ghost'); a.style.marginInlineEnd = '8px'; rw.appendChild(a); });
+          c.appendChild(rw);
+        }
         if (!x.done && x.formUrl) { var w = el('div'); w.style.margin = '2px 0 8px'; w.appendChild(linkBtn(x.formUrl, 'התחלת הבוחן', 'btn block')); c.appendChild(w); }
       });
       var hasSelf = d.items.some(function (x) { return x.selfOk; });
