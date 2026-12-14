@@ -253,7 +253,7 @@ function viewPicker(list) {
   l.appendChild(el('div', 'sub', dirTab === 'residents' ? 'Choose a resident to see what they see' : dirTab === 'epa' ? 'EPA progress from GynStones (read only)' : dirTab === 'staffing' ? 'Residents per rotation, by month' : dirTab === 'reqs' ? 'Program requirements per resident' : dirTab === 'onb' ? 'Onboarding of new residents' : dirTab === 'tasks' ? 'Who has finished each task' : dirTab === 'refl' ? 'Monthly reflections' : dirTab === 'sign' ? 'Sign-offs and trainings' : 'Reading quiz results'));
   bar.appendChild(l); bar.appendChild(signOut('Sign out')); app.appendChild(bar);
   var tabs = el('div', 'tabs'); tabs.style.flexWrap = 'wrap';
-  [['residents', 'Residents'], ['epa', 'EPAs'], ['staffing', 'Staffing'], ['reqs', 'Reqs'], ['quizzes', 'Quizzes'], ['onb', 'New'], ['tasks', 'Tasks'], ['refl', 'Reflect'], ['sign', 'Sign-offs']].forEach(function (t) {
+  [['residents', 'Residents'], ['epa', 'EPAs'], ['staffing', 'Staffing'], ['reqs', 'Reqs'], ['quizzes', 'Quizzes'], ['onb', 'New'], ['tasks', 'Tasks'], ['refl', 'Reflect'], ['sign', 'Sign-offs'], ['checks', 'Meetings']].forEach(function (t) {
     var b = el('button', t[0] === dirTab ? 'on' : null, t[1]); b.style.flex = '1 1 18%'; b.onclick = function () { dirTab = t[0]; viewPicker(list); }; tabs.appendChild(b);
   });
   app.appendChild(tabs);
@@ -265,6 +265,7 @@ function viewPicker(list) {
   if (dirTab === 'tasks') return viewTasksBoard();
   if (dirTab === 'refl') return viewReflBoard();
   if (dirTab === 'sign') return viewSignoffs();
+  if (dirTab === 'checks') return viewCheckins();
   var c = el('div', 'card'); c.appendChild(el('h2', null, 'Residents (' + list.length + ')'));
   var sel = el('select'); sel.setAttribute('dir', 'auto');
   var o = el('option', null, 'Select...'); o.value = ''; sel.appendChild(o);
@@ -405,6 +406,48 @@ function viewOnboardingBoard() {
 }
 
 var soFilter = '';
+var ckOpen = null, ckData = null;
+function viewCheckins() {
+  var box = el('div'); box.style.cssText = 'display:flex;flex-direction:column;gap:10px'; app.appendChild(box);
+  box.appendChild(skel(3));
+  function fmt(ms) { var d = new Date(ms); return d.getDate() + ' ' + MS[d.getMonth()] + ' ' + d.getFullYear(); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function reload() { run('getCheckins', [token], function (d) { ckData = d; draw(); }); }
+  function draw() {
+    var d = ckData; if (!d || !d.ok) return showError('Could not load meetings.');
+    clear2(box);
+    var now = Date.now(), DUE = 183 * 864e5;
+    var rows = d.rows.slice().sort(function (a, b) { return (a.last || 0) - (b.last || 0); });
+    var due = rows.filter(function (r) { return !r.last || now - r.last > DUE; }).length;
+    box.appendChild(el('div', 'sub', due + ' of ' + rows.length + ' due (no meeting in 6 months). ' + rows.filter(function (r) { return r.count12 > 0; }).length + ' met in the last 12 months. Notes are private to you.'));
+    rows.forEach(function (r) {
+      var isDue = !r.last || now - r.last > DUE, card = el('div', 'card'); card.style.padding = '10px 14px';
+      var head = el('div', 'row'); head.style.cursor = 'pointer';
+      var n = el('span', null, r.name.replace('ד"ר ', '')); n.setAttribute('dir', 'auto'); head.appendChild(n);
+      var days = r.last ? Math.floor((now - r.last) / 864e5) : 0;
+      head.appendChild(el('span', isDue ? 'no' : 'ok', r.last ? fmt(r.last) + ' · ' + days + ' d ago' : 'Never'));
+      head.onclick = function () { ckOpen = ckOpen === r.id ? null : r.id; draw(); };
+      card.appendChild(head);
+      if (ckOpen === r.id) {
+        var f = el('div'); f.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:10px';
+        var dt = el('input'); dt.type = 'date'; dt.value = today();
+        var nt = el('textarea'); nt.rows = 2; nt.maxLength = 500; nt.placeholder = 'Private note (optional)'; nt.style.cssText = 'width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:10px';
+        var sv = el('button', 'btn', 'Log meeting');
+        sv.onclick = function () { sv.disabled = true; run('addCheckin', [token, r.id, dt.value, nt.value], function (x) { if (!x.ok) { sv.disabled = false; return alert(x.error || 'Could not save'); } reload(); }); };
+        f.appendChild(dt); f.appendChild(nt); f.appendChild(sv);
+        r.entries.forEach(function (e) {
+          var er = el('div', 'row'); var t1 = el('span', null, fmt(e.d) + (e.note ? ' · ' + e.note : '')); t1.setAttribute('dir', 'auto'); er.appendChild(t1);
+          var rm = el('button', 'link', 'Remove'); rm.onclick = function () { if (confirm('Remove this meeting?')) run('removeCheckin', [token, r.id, e.d], function () { reload(); }); };
+          er.appendChild(rm); f.appendChild(er);
+        });
+        card.appendChild(f);
+      }
+      box.appendChild(card);
+    });
+  }
+  reload();
+}
+
 function viewSignoffs() {
   var box = el('div'); box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '10px'; app.appendChild(box);
   box.appendChild(skel(3));
@@ -638,7 +681,7 @@ function viewEpaOverview() {
     draw(d);
   });
 }
-var chiefR = null, chiefSub = 'sched';
+var chiefR = null, chiefSub = 'sched', chiefPick = null;
 function staffRe() { if (chiefR) { tab = 'chief'; viewStatus(chiefR); } else viewPicker(window._dirList); }
 function mlh(ym) { return HM[parseInt(ym.slice(5), 10) - 1] + ' ' + ym.slice(2, 4); }
 function viewStaffing() {
@@ -725,7 +768,7 @@ function viewStatus(r) {
     var b = el('button', t[0] === tab ? 'on' : null);
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[t[0]] + '</svg>';
     b.appendChild(el('span', null, t[1]));
-    b.onclick = function () { tab = t[0]; if (r.chief) { asId = null; chiefR = t[0] === 'chief' ? r : null; } viewStatus(r); };
+    b.onclick = function () { tab = t[0]; if (r.chief) { chiefR = t[0] === 'chief' ? r : null; } viewStatus(r); };
     navIn.appendChild(b);
   });
   nav.appendChild(navIn); app.appendChild(nav); app.style.paddingBottom = '84px';
@@ -1022,22 +1065,23 @@ function viewChief(r) {
   var tabs = el('div', 'tabs');
   [['sched', 'תוכניות מתמחים'], ['staff', 'איוש חודשי']].forEach(function (t) {
     var b = el('button', t[0] === chiefSub ? 'on' : null, t[1]); b.style.flex = '1';
-    b.onclick = function () { chiefSub = t[0]; asId = null; viewStatus(r); }; tabs.appendChild(b);
+    b.onclick = function () { chiefSub = t[0]; viewStatus(r); }; tabs.appendChild(b);
   });
   app.appendChild(tabs);
   if (chiefSub === 'staff') return viewStaffing();
   var c = el('div', 'card'); c.appendChild(el('h2', null, 'בחירת מתמחה (' + r.residents.length + ')'));
   var sel = el('select'); sel.setAttribute('dir', 'auto');
   var o = el('option', null, 'בחירה...'); o.value = ''; sel.appendChild(o);
-  r.residents.forEach(function (x) { var op = el('option', null, x.name); op.value = x.id; if (x.id === asId) op.selected = true; sel.appendChild(op); });
+  r.residents.forEach(function (x) { var op = el('option', null, x.name); op.value = x.id; if (x.id === chiefPick) op.selected = true; sel.appendChild(op); });
   var holder = el('div'); holder.style.marginTop = '10px';
   sel.onchange = function () {
-    clear2(holder); asId = sel.value || null;
-    if (!asId) return;
-    var keep = app; app = holder; viewSchedule({ role: 'director' }); app = keep;
+    clear2(holder); chiefPick = sel.value || null;
+    if (!chiefPick) return;
+    var keep = app, keepId = asId; app = holder; asId = chiefPick;      // asId is only borrowed for this one call
+    try { viewSchedule({ role: 'director' }); } finally { app = keep; asId = keepId; }
   };
   c.appendChild(sel); app.appendChild(c); app.appendChild(holder);
-  if (asId) sel.onchange();
+  if (chiefPick) sel.onchange();
 }
 
 function viewSchedule(r) {
