@@ -248,7 +248,7 @@ function ml(ym) { return MS[parseInt(ym.slice(5), 10) - 1] + ' ' + ym.slice(2, 4
 function shiftYm(ym, n) { var y = parseInt(ym.slice(0, 4), 10), m = parseInt(ym.slice(5), 10) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + (m < 9 ? '0' : '') + (m + 1); }
 
 function viewPicker(list) {
-  setDir('ltr'); clear();
+  chiefR = null; setDir('ltr'); clear();
   var bar = el('div', 'bar'); var l = el('div'); l.appendChild(el('h1', null, 'Director'));
   l.appendChild(el('div', 'sub', dirTab === 'residents' ? 'Choose a resident to see what they see' : dirTab === 'epa' ? 'EPA progress from GynStones (read only)' : dirTab === 'staffing' ? 'Residents per rotation, by month' : dirTab === 'reqs' ? 'Program requirements per resident' : dirTab === 'onb' ? 'Onboarding of new residents' : dirTab === 'tasks' ? 'Who has finished each task' : dirTab === 'refl' ? 'Monthly reflections' : dirTab === 'sign' ? 'Sign-offs and trainings' : 'Reading quiz results'));
   bar.appendChild(l); bar.appendChild(signOut('Sign out')); app.appendChild(bar);
@@ -271,6 +271,19 @@ function viewPicker(list) {
   list.forEach(function (x) { var op = el('option', null, x.name); op.value = x.id; sel.appendChild(op); });
   sel.onchange = function () { if (sel.value) { asId = sel.value; load(); } };
   c.appendChild(sel); app.appendChild(c);
+  (function () {                                    // last seen, oldest first (never seen at the top)
+    var now = Date.now(), L = list.slice().sort(function (a, b) { return (a.lastSeen || 0) - (b.lastSeen || 0); });
+    var recent = list.filter(function (x) { return x.lastSeen && now - x.lastSeen < 7 * 864e5; }).length;
+    var card = el('div', 'card'); card.appendChild(el('h2', null, 'Last seen'));
+    card.appendChild(el('div', 'sub', recent + ' of ' + list.length + ' opened the portal in the last 7 days. Recording started when this version went live.'));
+    L.forEach(function (x) {
+      var d = x.lastSeen ? Math.floor((now - x.lastSeen) / 864e5) : -1;
+      var txt = d < 0 ? 'not yet' : d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
+      var rw = el('div', 'row'); var n = el('span', null, x.name.replace('ד"ר ', '')); n.setAttribute('dir', 'auto'); rw.appendChild(n);
+      var v = el('span', d < 0 || d > 14 ? 'no' : d <= 7 ? 'ok' : null, txt); rw.appendChild(v); card.appendChild(rw);
+    });
+    app.appendChild(card);
+  })();
   var ab = el('button', 'btn ghost block', '+ Add resident'); ab.onclick = viewAddResident; app.appendChild(ab);
 }
 
@@ -625,21 +638,24 @@ function viewEpaOverview() {
     draw(d);
   });
 }
+var chiefR = null, chiefSub = 'sched';
+function staffRe() { if (chiefR) { tab = 'chief'; viewStatus(chiefR); } else viewPicker(window._dirList); }
+function mlh(ym) { return HM[parseInt(ym.slice(5), 10) - 1] + ' ' + ym.slice(2, 4); }
 function viewStaffing() {
   var box = el('div'); box.style.display = 'flex'; box.style.flexDirection = 'column'; box.style.gap = '10px'; app.appendChild(box);
-  box.appendChild(el('div', 'sub', 'Loading...'));
+  box.appendChild(el('div', 'sub', chiefR ? 'טוען...' : 'Loading...'));
   run('getStaffing', [token, staffFrom], function (d) {
-    if (!d.ok) { if (d.auth) { setTok(null); return viewEmail(); } return showError('Could not load staffing.'); }
+    if (!d.ok) { if (d.auth) { setTok(null); return viewEmail(); } return showError(chiefR ? 'לא ניתן לטעון את האיוש.' : 'Could not load staffing.'); }
     staffFrom = d.from; if (!staffSel || d.months.indexOf(staffSel) < 0) staffSel = d.months.indexOf(d.currentYm) >= 0 ? d.currentYm : d.months[0];
     clear2(box);
     var nav = el('div', 'bar');
-    var p = el('button', 'link', '‹ Earlier'); p.onclick = function () { staffFrom = shiftYm(d.from, -6); staffSel = null; viewPicker(null || window._dirList); };
-    var n = el('button', 'link', 'Later ›'); n.onclick = function () { staffFrom = shiftYm(d.from, 6); staffSel = null; viewPicker(window._dirList); };
-    var t = el('button', 'link', 'This month'); t.onclick = function () { staffFrom = null; staffSel = null; viewPicker(window._dirList); };
+    var p = el('button', 'link', chiefR ? 'קודם ›' : '‹ Earlier'); p.onclick = function () { staffFrom = shiftYm(d.from, -6); staffSel = null; staffRe(); };
+    var n = el('button', 'link', chiefR ? '‹ הבא' : 'Later ›'); n.onclick = function () { staffFrom = shiftYm(d.from, 6); staffSel = null; staffRe(); };
+    var t = el('button', 'link', chiefR ? 'החודש' : 'This month'); t.onclick = function () { staffFrom = null; staffSel = null; staffRe(); };
     nav.appendChild(p); nav.appendChild(t); nav.appendChild(n); box.appendChild(nav);
     var wrap = el('div', 'card'); wrap.style.overflowX = 'auto'; wrap.style.padding = '10px';
     var tb = el('table', 'grid'); var hr = el('tr'); hr.appendChild(el('th', null, ''));
-    d.months.forEach(function (ym) { var th = el('th', ym === staffSel ? 'sel' : null, ml(ym)); if (ym === d.currentYm) th.className += ' cur'; th.onclick = function () { staffSel = ym; showDetail(); markSel(); }; hr.appendChild(th); });
+    d.months.forEach(function (ym) { var th = el('th', ym === staffSel ? 'sel' : null, chiefR ? mlh(ym) : ml(ym)); if (ym === d.currentYm) th.className += ' cur'; th.onclick = function () { staffSel = ym; showDetail(); markSel(); }; hr.appendChild(th); });
     tb.appendChild(hr);
     d.cats.forEach(function (c) {
       var tot = 0; d.months.forEach(function (ym) { tot += d.counts[ym][c[0]] || 0; }); if (!tot) return;
@@ -654,7 +670,7 @@ function viewStaffing() {
     var det = el('div', 'card'); box.appendChild(det);
     function markSel() { var ths = tb.querySelectorAll('th'); for (var i = 1; i < ths.length; i++) ths[i].className = (d.months[i - 1] === staffSel ? 'sel' : '') + (d.months[i - 1] === d.currentYm ? ' cur' : ''); }
     function showDetail() {
-      clear2(det); det.appendChild(el('h2', null, ml(staffSel) + ' – who is where'));
+      clear2(det); det.appendChild(el('h2', null, (chiefR ? mlh(staffSel) + ' – מי איפה' : ml(staffSel) + ' – who is where')));
       var any = false;
       d.cats.forEach(function (c) {
         var ps = d.people[staffSel][c[0]]; if (!ps || !ps.length) return; any = true;
@@ -663,10 +679,10 @@ function viewStaffing() {
         det.appendChild(hd);
         var li = el('div', 'sub'); li.setAttribute('dir', 'auto'); li.textContent = ps.join(' · '); det.appendChild(li);
       });
-      if (!any) det.appendChild(el('div', 'sub', 'No schedule entries for this month.'));
+      if (!any) det.appendChild(el('div', 'sub', chiefR ? 'אין שיבוצים בחודש הזה.' : 'No schedule entries for this month.'));
     }
     showDetail();
-    box.appendChild(el('div', 'sub', 'Active residents: ' + d.active + '. Split months count ½ each.'));
+    box.appendChild(el('div', 'sub', chiefR ? 'מתמחים פעילים: ' + d.active + '. חודש מפוצל נספר חצי לכל רוטציה.' : 'Active residents: ' + d.active + '. Split months count ½ each.'));
   });
 }
 
@@ -699,18 +715,22 @@ function viewStatus(r) {
     status: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.5-5.4 7-5.4s6.2 1.8 7 5.4"/>',
     schedule: '<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
     epa: '<path d="M9 4.5h6a1 1 0 0 1 1 1V7H8V5.5a1 1 0 0 1 1-1z"/><path d="M8 5.5H6.5A1.5 1.5 0 0 0 5 7v12.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V7a1.5 1.5 0 0 0-1.5-1.5H16"/><path d="M8.8 13.2l2.2 2.2 4.2-4.4"/>',
+    chief: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3.5 19c.6-3.2 2.8-4.8 5.5-4.8s4.900 1.600 5.500 4.800M15 14.600c2.600-.4 4.800.9 5.500 4.100"/>',
     learn: '<path d="M4 5.5C6.5 4.6 9.5 4.6 12 6c2.5-1.4 5.5-1.4 8-.5v13c-2.5-.9-5.5-.9-8 .5-2.5-1.4-5.5-1.4-8-.5z"/><path d="M12 6v13.5"/>'
   };
   var nav = el('nav', 'bnav'), navIn = el('div');
-  [['status', 'הסטטוס שלי'], ['schedule', 'תוכנית התמחות'], ['epa', 'הערכות וציונים'], ['learn', 'למידה']].forEach(function (t) {
+  var NAV = [['status', 'הסטטוס שלי'], ['schedule', 'תוכנית התמחות'], ['epa', 'הערכות וציונים'], ['learn', 'למידה']];
+  if (r.chief) NAV.push(['chief', 'כל התוכניות']);
+  NAV.forEach(function (t) {
     var b = el('button', t[0] === tab ? 'on' : null);
     b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[t[0]] + '</svg>';
     b.appendChild(el('span', null, t[1]));
-    b.onclick = function () { tab = t[0]; viewStatus(r); };
+    b.onclick = function () { tab = t[0]; if (r.chief) { asId = null; chiefR = t[0] === 'chief' ? r : null; } viewStatus(r); };
     navIn.appendChild(b);
   });
   nav.appendChild(navIn); app.appendChild(nav); app.style.paddingBottom = '84px';
 
+  if (tab === 'chief' && r.chief) return viewChief(r);
   if (tab === 'schedule') return viewSchedule(r);
   if (tab === 'learn') return viewLearn();
   if (tab === 'epa') return viewEpa();
@@ -793,7 +813,7 @@ function pillDate(x) { var p = x.key.split('-'); var d = new Date(parseInt(p[0],
 function linkBtn(href, text, cls) {
   var a = el('a', cls || 'btn', text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a;
 }
-var STG = { 0: 'ללא שלב', 1: 'הכרות', 2: 'יסודות', 3: 'ליבה', 4: 'מעבר' };
+var STG = { 0: 'ללא שלב', 1: 'הכירות התחום', 2: 'יסודות התחום', 3: 'ליבת התחום', 4: 'מעבר לעצמאות' };
 function barEl(pct) { var pr = el('div', 'prog'), pi = el('i'); pi.style.width = Math.max(0, Math.min(100, pct)) + '%'; pr.appendChild(pi); return pr; }
 var epaSub = 'epa';
 function viewEpa() {
@@ -995,6 +1015,29 @@ function pastRow(x) {
   r.appendChild(l);
   if (x.link) r.appendChild(linkBtn(x.link, 'מאמר', 'lnk'));
   return r;
+}
+
+function viewChief(r) {
+  chiefR = r;
+  var tabs = el('div', 'tabs');
+  [['sched', 'תוכניות מתמחים'], ['staff', 'איוש חודשי']].forEach(function (t) {
+    var b = el('button', t[0] === chiefSub ? 'on' : null, t[1]); b.style.flex = '1';
+    b.onclick = function () { chiefSub = t[0]; asId = null; viewStatus(r); }; tabs.appendChild(b);
+  });
+  app.appendChild(tabs);
+  if (chiefSub === 'staff') return viewStaffing();
+  var c = el('div', 'card'); c.appendChild(el('h2', null, 'בחירת מתמחה (' + r.residents.length + ')'));
+  var sel = el('select'); sel.setAttribute('dir', 'auto');
+  var o = el('option', null, 'בחירה...'); o.value = ''; sel.appendChild(o);
+  r.residents.forEach(function (x) { var op = el('option', null, x.name); op.value = x.id; if (x.id === asId) op.selected = true; sel.appendChild(op); });
+  var holder = el('div'); holder.style.marginTop = '10px';
+  sel.onchange = function () {
+    clear2(holder); asId = sel.value || null;
+    if (!asId) return;
+    var keep = app; app = holder; viewSchedule({ role: 'director' }); app = keep;
+  };
+  c.appendChild(sel); app.appendChild(c); app.appendChild(holder);
+  if (asId) sel.onchange();
 }
 
 function viewSchedule(r) {
