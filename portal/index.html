@@ -247,6 +247,32 @@ var dirTab = 'residents', staffFrom = null, staffSel = null, MS = ['Jan','Feb','
 function ml(ym) { return MS[parseInt(ym.slice(5), 10) - 1] + ' ' + ym.slice(2, 4); }
 function shiftYm(ym, n) { var y = parseInt(ym.slice(0, 4), 10), m = parseInt(ym.slice(5), 10) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return y + '-' + (m < 9 ? '0' : '') + (m + 1); }
 
+/* Last seen card: drawn from the newest list, and re-fetched whenever the Residents tab opens or the app comes back to the front */
+var seenBox = null;
+function drawSeen(list) {
+  if (!seenBox) return; clear2(seenBox);
+  var now = Date.now(), L = list.slice().sort(function (a, b) { return (a.lastSeen || 0) - (b.lastSeen || 0); });   // never seen at the top
+  var recent = list.filter(function (x) { return x.lastSeen && now - x.lastSeen < 7 * 864e5; }).length;
+  var card = el('div', 'card'); card.appendChild(el('h2', null, 'Last seen'));
+  card.appendChild(el('div', 'sub', recent + ' of ' + list.length + ' opened the portal in the last 7 days. Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.'));
+  L.forEach(function (x) {
+    var d = x.lastSeen ? Math.floor((now - x.lastSeen) / 864e5) : -1;
+    var txt = d < 0 ? 'not yet' : d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
+    var rw = el('div', 'row'); var n = el('span', null, x.name.replace('ד"ר ', '')); n.setAttribute('dir', 'auto'); rw.appendChild(n);
+    var v = el('span', d < 0 || d > 14 ? 'no' : d <= 7 ? 'ok' : null, txt); rw.appendChild(v); card.appendChild(rw);
+  });
+  var rb = el('button', 'btn ghost block', 'Refresh'); rb.onclick = refreshSeen; card.appendChild(rb);
+  seenBox.appendChild(card);
+}
+function refreshSeen() {
+  if (!token || asId || dirTab !== 'residents' || !seenBox) return;
+  var box = seenBox;
+  run('getPortal', [token, null], function (r) {
+    if (!r || !r.ok || r.role !== 'director' || r.status || box !== seenBox || dirTab !== 'residents') return;
+    window._dirList = r.residents; drawSeen(r.residents);
+  });
+}
+document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshSeen(); });
 function viewPicker(list) {
   chiefR = null; setDir('ltr'); clear();
   var bar = el('div', 'bar'); var l = el('div'); l.appendChild(el('h1', null, 'Director'));
@@ -272,19 +298,7 @@ function viewPicker(list) {
   list.forEach(function (x) { var op = el('option', null, x.name); op.value = x.id; sel.appendChild(op); });
   sel.onchange = function () { if (sel.value) { asId = sel.value; load(); } };
   c.appendChild(sel); app.appendChild(c);
-  (function () {                                    // last seen, oldest first (never seen at the top)
-    var now = Date.now(), L = list.slice().sort(function (a, b) { return (a.lastSeen || 0) - (b.lastSeen || 0); });
-    var recent = list.filter(function (x) { return x.lastSeen && now - x.lastSeen < 7 * 864e5; }).length;
-    var card = el('div', 'card'); card.appendChild(el('h2', null, 'Last seen'));
-    card.appendChild(el('div', 'sub', recent + ' of ' + list.length + ' opened the portal in the last 7 days. Recording started when this version went live.'));
-    L.forEach(function (x) {
-      var d = x.lastSeen ? Math.floor((now - x.lastSeen) / 864e5) : -1;
-      var txt = d < 0 ? 'not yet' : d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago';
-      var rw = el('div', 'row'); var n = el('span', null, x.name.replace('ד"ר ', '')); n.setAttribute('dir', 'auto'); rw.appendChild(n);
-      var v = el('span', d < 0 || d > 14 ? 'no' : d <= 7 ? 'ok' : null, txt); rw.appendChild(v); card.appendChild(rw);
-    });
-    app.appendChild(card);
-  })();
+  seenBox = el('div'); app.appendChild(seenBox); drawSeen(list); refreshSeen();
   var ab = el('button', 'btn ghost block', '+ Add resident'); ab.onclick = viewAddResident; app.appendChild(ab);
 }
 
