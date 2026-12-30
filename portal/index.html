@@ -276,7 +276,7 @@ document.addEventListener('visibilitychange', function () { if (!document.hidden
 function viewPicker(list) {
   chiefR = null; setDir('ltr'); clear();
   var bar = el('div', 'bar'); var l = el('div'); l.appendChild(el('h1', null, 'Director'));
-  l.appendChild(el('div', 'sub', dirTab === 'residents' ? 'Choose a resident to see what they see' : dirTab === 'epa' ? 'EPA progress from GynStones (read only)' : dirTab === 'staffing' ? 'Residents per rotation, by month' : dirTab === 'reqs' ? 'Program requirements per resident' : dirTab === 'onb' ? 'Onboarding of new residents' : dirTab === 'tasks' ? 'Who has finished each task' : dirTab === 'refl' ? 'Monthly reflections' : dirTab === 'sign' ? 'Sign-offs and trainings' : 'Reading quiz results'));
+  l.appendChild(el('div', 'sub', dirTab === 'residents' ? 'Choose a resident to see what they see' : dirTab === 'epa' ? 'EPA progress from GynStones (read only)' : dirTab === 'staffing' ? 'Residents per rotation, by month' : dirTab === 'reqs' ? 'Program requirements per resident' : dirTab === 'onb' ? 'Onboarding of new residents' : dirTab === 'tasks' ? 'Who has finished each task' : dirTab === 'refl' ? 'Monthly reflections' : dirTab === 'sign' ? 'Sign-offs and trainings' : dirTab === 'checks' ? 'Meetings with residents (private)' : 'Reading quiz results'));
   bar.appendChild(l); bar.appendChild(signOut('Sign out')); app.appendChild(bar);
   var tabs = el('div', 'tabs'); tabs.style.flexWrap = 'wrap';
   [['residents', 'Residents'], ['epa', 'EPAs'], ['staffing', 'Staffing'], ['reqs', 'Reqs'], ['quizzes', 'Quizzes'], ['onb', 'New'], ['tasks', 'Tasks'], ['refl', 'Reflect'], ['sign', 'Sign-offs'], ['checks', 'Meetings']].forEach(function (t) {
@@ -444,7 +444,7 @@ function viewCheckins() {
       card.appendChild(head);
       if (ckOpen === r.id) {
         var f = el('div'); f.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:10px';
-        var dt = el('input'); dt.type = 'date'; dt.value = today();
+        var dt = el('input'); dt.type = 'date'; dt.value = today(); dt.style.cssText = 'width:100%;max-width:100%;box-sizing:border-box;min-width:0';
         var nt = el('textarea'); nt.rows = 2; nt.maxLength = 500; nt.placeholder = 'Private note (optional)'; nt.style.cssText = 'width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:10px';
         var sv = el('button', 'btn', 'Log meeting');
         sv.onclick = function () { sv.disabled = true; run('addCheckin', [token, r.id, dt.value, nt.value], function (x) { if (!x.ok) { sv.disabled = false; return alert(x.error || 'Could not save'); } reload(); }); };
@@ -767,6 +767,23 @@ function viewStatus(r) {
   var h = el('h1', null, s.name); h.setAttribute('dir', 'auto'); l.appendChild(h);
   bar.appendChild(l); if (r.role !== 'director') bar.appendChild(signOut('יציאה'));
   app.appendChild(bar);
+
+  if (r.role === 'director' && tab === 'status') {          // private meetings overview, only the director sees this
+    var mc = el('div', 'card'); mc.setAttribute('dir', 'ltr'); mc.style.padding = '10px 14px'; mc.style.marginBottom = '12px'; app.appendChild(mc);
+    var mfmt = function (ms) { var d = new Date(ms); return d.getDate() + ' ' + MS[d.getMonth()] + ' ' + d.getFullYear(); };
+    var paintM = function (d) {
+      clear2(mc);
+      var row = d && d.ok ? d.rows.filter(function (x) { return x.id === asId; })[0] : null;
+      var hd = el('div', 'row'); hd.appendChild(el('strong', null, 'Meetings (private)'));
+      var lg = el('button', 'link', 'Log a meeting'); lg.onclick = function () { ckOpen = asId; dirTab = 'checks'; asId = null; load(); }; hd.appendChild(lg); mc.appendChild(hd);
+      if (!row) { mc.appendChild(el('div', 'sub', d ? 'Could not load meetings.' : 'Loading...')); return; }
+      var days = row.last ? Math.floor((Date.now() - row.last) / 864e5) : 0, due = !row.last || Date.now() - row.last > 183 * 864e5;
+      var st = el('div', due ? 'no' : 'ok', row.last ? 'Last: ' + mfmt(row.last) + ' · ' + days + ' d ago' + (due ? ' · due' : '') : 'No meetings logged yet · due');
+      mc.appendChild(st);
+      row.entries.forEach(function (e) { var er = el('div', 'sub', mfmt(e.d) + (e.note ? ' · ' + e.note : '')); er.setAttribute('dir', 'auto'); mc.appendChild(er); });
+    };
+    paintM(ckData); run('getCheckins', [token], function (d) { ckData = d; paintM(d); });
+  }
 
   var ICONS = {
     status: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c.8-3.6 3.5-5.4 7-5.4s6.2 1.8 7 5.4"/>',
